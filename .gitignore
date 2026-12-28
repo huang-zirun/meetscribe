@@ -1,0 +1,30 @@
+# Build & app bundles
+build/
+*.app/
+.DS_Store
+
+# Recordings & meeting artifacts (never commit private meetings)
+recordings/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.m4a
+*.flac
+
+# Local config & secrets
+config.toml
+.env
+.env.local
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+
+# Logs & caches
+*.log
+.cache/

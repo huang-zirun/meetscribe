@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import unittest
+
+from meetscribe.config import DetectorConfig
+from meetscribe.detector import MeetingStateMachine, evaluate_probe, extract_meeting_id
+
+
+class DetectorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = DetectorConfig()
+
+    def test_extract_meeting_id(self) -> None:
+        self.assertEqual(extract_meeting_id("腾讯会议 - 337-938-212"), "337938212")
+        self.assertEqual(extract_meeting_id("组会 123 456 7890"), "1234567890")
+        self.assertEqual(extract_meeting_id("设置"), "")
+
+    def test_app_not_running(self) -> None:
+        res = evaluate_probe({"apps": [], "windows": []}, self.cfg)
+        self.assertFalse(res.active)
+        self.assertEqual(res.reason, "app_not_running")
+
+    def test_ignores_schedule_and_settings_windows(self) -> None:
+        probe = {
+            "apps": [{"bundleId": "com.tencent.meeting", "pid": 123}],
+            "windows": [
+                {"layer": 0, "width": 900, "height": 640, "title": "日程"},
+                {"layer": 0, "width": 800, "height": 600, "title": "设置"},
+                {"layer": 0, "width": 260, "height": 80, "title": "会议中"},
+            ],
+        }
+        res = evaluate_probe(probe, self.cfg)
+        self.assertFalse(res.active)
+
+    def test_matches_meeting_window_with_id(self) -> None:
+        probe = {
+            "apps": [{"bundleId": "com.tencent.meeting", "pid": 123}],
+            "windows": [
+                {"layer": 0, "width": 1280, "height": 800, "title": "腾讯会议 - 337-938-212"}
+            ],
+        }
+        res = evaluate_probe(probe, self.cfg)
+        self.assertTrue(res.active)
+        self.assertEqual(res.confidence, "high")
+        self.assertEqual(res.meeting_id, "337938212")
+
+    def test_app_trigger_mode(self) -> None:
+        cfg = DetectorConfig(trigger_mode="app")
+        probe = {
+            "apps": [{"bundleId": "com.tencent.meeting", "pid": 123}],
+            "windows": [{"layer": 0, "width": 400, "height": 300, "title": "腾讯会议"}],
+        }
+        res = evaluate_probe(probe, cfg)
+        self.assertTrue(res.active)
+        self.assertEqual(res.reason, "app_running")
+
+    def test_state_machine_debounce_and_grace(self) -> None:
+        sm = MeetingStateMachine(start_debounce_s=5.0, stop_grace_s=15.0)
+        active = evaluate_probe(
+            {
+                "apps": [{"bundleId": "com.tencent.meeting", "pid": 1}],
+                "windows": [{"layer": 0, "width": 1000, "height": 700, "title": "会议中"}],
+            },
+            self.cfg,
+        )
+        inactive = evaluate_probe({"apps": [], "windows": []}, self.cfg)
+
+        self.assertEqual(sm.update(active, 0.0), "none")
+        self.assertEqual(sm.update(active, 4.9), "none")
+        self.assertEqual(sm.update(active, 5.0), "start")
+        # Brief drop should NOT stop
+        self.assertEqual(sm.update(inactive, 10.0), "none")
+        self.assertEqual(sm.update(inactive, 20.0), "none")
+        # Re-appearing resets grace timer
+        self.assertEqual(sm.update(active, 21.0), "none")
+        self.assertEqual(sm.update(inactive, 25.0), "none")
+        self.assertEqual(sm.update(inactive, 39.9), "none")
+        self.assertEqual(sm.update(inactive, 40.0), "stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

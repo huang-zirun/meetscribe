@@ -1,0 +1,92 @@
+[general]
+# 会议录像与纪要保存根目录（相对路径基于项目根目录）
+output_dir = "recordings"
+# 本机麦克风对应的说话人显示名称
+self_name = "我"
+# 录音/纪要状态系统通知
+notify = true
+# 结束后自动执行转写与纪要生成
+auto_process = true
+# 可选：完成后将 transcript.md 与 minutes.md 额外复制到指定归档目录（留空则不复制）
+archive_dir = ""
+
+[recorder]
+# 原生录屏器路径（相对项目根目录或绝对路径）
+binary = "build/MeetScribe.app/Contents/MacOS/MeetScribeRecorder"
+# 目标应用 Bundle ID（腾讯会议固定为 com.tencent.meeting）
+target_bundle_id = "com.tencent.meeting"
+# 录制模式：display（整个主屏，含全屏 PPT / 切换窗口，最稳）| window（仅会议窗口）
+mode = "display"
+# 视频帧率（PPT/组会 10 fps 清晰且省空间）
+fps = 10
+# 视频最大宽度（等比缩放，避免 4K 录屏文件过大）
+max_width = 1920
+# 视频码率（bps），2.5 Mbps 对屏幕共享文字和公式已很清晰
+bitrate = 2500000
+# 是否同时录制麦克风独立音轨
+record_mic = true
+# 是否同时录制屏幕视频（false 则仅录双轨音频）
+record_video = true
+# 是否只捕获目标应用系统音（false 则捕获整机系统音，防止漏掉浏览器里的音频）
+target_app_audio_only = false
+
+[detector]
+# 轮询间隔（秒）
+poll_interval_s = 2.0
+# 检测模式：window（仅在进入会议窗口时触发，推荐）| app（打开应用即触发）
+trigger_mode = "window"
+# 连续检测到会议多少秒后开始录制（防误触发）
+start_debounce_s = 5.0
+# 连续检测不到会议多少秒后停止录制（防切换屏幕/重连断档）
+stop_grace_s = 15.0
+# 识别为会议窗口的最小宽高（过滤悬浮条、小弹窗和托盘菜单）
+min_window_width = 640
+min_window_height = 420
+# 明确排除的非会议窗口标题关键词（子串匹配，不区分大小写）
+ignore_title_keywords = [
+  "登录",
+  "Sign in",
+  "Login",
+  "设置",
+  "Settings",
+  "Preferences",
+  "日程",
+  "Schedule",
+  "历史会议",
+  "History",
+  "升级",
+  "Update",
+]
+# 命中以下任一关键词或会议号模式时视为高置信度会议窗口
+meeting_title_keywords = [
+  "会议中",
+  "腾讯会议 - ",
+  "Tencent Meeting - ",
+  "VooV Meeting",
+  "共享屏幕",
+  "Screen Share",
+]
+
+[asr]
+# 转写引擎：paraformer（中文+热词+CAM++ 说话人分离首选）| sensevoice（多语种极速）
+engine = "paraformer"
+# 推理设备：cpu（Apple Silicon 上 FunASR 的 cpu/Accelerate 往往比 mps 更稳更快）| mps
+device = "cpu"
+# 说话人前缀（例如 "说话人 " -> "说话人 1"）
+speaker_prefix = "说话人 "
+# 同一说话人相邻两句间隔小于该值（毫秒）时自动合并为一段
+merge_gap_ms = 2500
+# 可选：自定义热词（空格分隔，仅 paraformer 生效），适合放论文/组会专有名词
+hotwords = ""
+# 最小有效音频时长（秒），低于该值跳过转写
+min_audio_seconds = 0.5
+
+[llm]
+# 也可用环境变量 MEETSCRIBE_LLM_BASE_URL / MEETSCRIBE_LLM_MODEL / MEETSCRIBE_LLM_API_KEY 覆盖
+base_url = ""
+model = ""
+api_key_env = "MEETSCRIBE_LLM_API_KEY"
+timeout_s = 120
+temperature = 0.2
+# 单次发送给 LLM 的逐字稿最大字符数
+max_transcript_chars = 60000

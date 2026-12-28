@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>MeetScribeRecorder</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.huangzirun.meetscribe.recorder</string>
+    <key>CFBundleName</key>
+    <string>MeetScribe</string>
+    <key>CFBundleDisplayName</key>
+    <string>MeetScribe</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>MeetScribe 需要屏幕与系统音频录制权限，用于在本地保存会议录屏和远端参会人声音。</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>MeetScribe 需要麦克风权限，用于将您的声音单独录制成独立音轨以区分说话人。</string>
+</dict>
+</plist>
