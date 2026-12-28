@@ -6,9 +6,9 @@ PLIST_PATH="${HOME}/Library/LaunchAgents/com.huangzirun.meetscribe.plist"
 LOG_DIR="${ROOT_DIR}/.cache"
 mkdir -p "${HOME}/Library/LaunchAgents" "${LOG_DIR}"
 
-UV_BIN="$(command -v uv || true)"
-if [[ -z "${UV_BIN}" ]]; then
-  echo "ERROR: 未找到 uv，请先安装 uv" >&2
+BIN_PATH="${ROOT_DIR}/.venv/bin/meetscribe"
+if [[ ! -x "${BIN_PATH}" ]]; then
+  echo "ERROR: 未找到 ${BIN_PATH}，请先运行 \`uv sync --extra asr\`" >&2
   exit 1
 fi
 
@@ -21,11 +21,7 @@ cat > "${PLIST_PATH}" <<EOF
     <string>com.huangzirun.meetscribe</string>
     <key>ProgramArguments</key>
     <array>
-        <string>${UV_BIN}</string>
-        <string>run</string>
-        <string>--project</string>
-        <string>${ROOT_DIR}</string>
-        <string>meetscribe</string>
+        <string>${BIN_PATH}</string>
         <string>watch</string>
     </array>
     <key>WorkingDirectory</key>

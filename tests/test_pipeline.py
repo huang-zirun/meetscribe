@@ -34,8 +34,40 @@ class PipelineAndConfigTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cfg = load_config(config_path=root / "config.example.toml", root_dir=root)
         self.assertEqual(cfg.recorder.target_bundle_id, "com.tencent.meeting")
-        self.assertEqual(cfg.asr.engine, "paraformer")
+        self.assertEqual(cfg.asr.engine, "qwen3-campp")
+        self.assertEqual(cfg.asr.qwen3_model, "mlx-community/Qwen3-ASR-1.7B-bf16")
         self.assertFalse(cfg.llm.enabled)
+
+    def test_qwen3_helpers_slice_and_group(self) -> None:
+        import wave
+        from meetscribe.transcribe import build_qwen3_context, group_speaker_turns, slice_wav_segment
+
+        self.assertEqual(
+            build_qwen3_context("贝叶斯归因 Berniker"),
+            "Vocabulary and key terms: 贝叶斯归因 Berniker.",
+        )
+        self.assertIsNone(build_qwen3_context("   "))
+
+        turns = [
+            TranscriptSegment(0, 10000, "SPEAKER_0", "SPEAKER_0", "a", "remote"),
+            TranscriptSegment(11000, 22000, "SPEAKER_0", "SPEAKER_0", "b", "remote"),
+            TranscriptSegment(23000, 35000, "SPEAKER_0", "SPEAKER_0", "c", "remote"),
+        ]
+        grouped = group_speaker_turns(turns, merge_gap_ms=2500, max_chunk_ms=25000)
+        self.assertEqual(len(grouped), 2)
+        self.assertEqual((grouped[0].start_ms, grouped[0].end_ms), (0, 22000))
+        self.assertEqual((grouped[1].start_ms, grouped[1].end_ms), (23000, 35000))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.wav"
+            dst = Path(tmp) / "dst.wav"
+            with wave.open(str(src), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(b"\x00\x00" * 32000)  # 2.0s
+            dur = slice_wav_segment(src, dst, start_ms=500, end_ms=1000, pad_ms=100)
+            self.assertAlmostEqual(dur, 0.7, places=2)
 
     def test_end_to_end_pipeline_and_rename(self) -> None:
         root = Path(__file__).resolve().parents[1]

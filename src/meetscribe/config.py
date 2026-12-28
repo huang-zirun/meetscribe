@@ -86,10 +86,13 @@ class DetectorConfig:
 
 @dataclass
 class ASRConfig:
-    engine: str = "paraformer"
+    engine: str = "qwen3-campp"
+    qwen3_model: str = "mlx-community/Qwen3-ASR-1.7B-bf16"
     device: str = "cpu"
     speaker_prefix: str = "说话人 "
     merge_gap_ms: int = 2500
+    max_chunk_ms: int = 25000
+    chunk_pad_ms: int = 150
     hotwords: str = ""
     min_audio_seconds: float = 0.5
 
@@ -181,10 +184,13 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
     )
 
     asr = ASRConfig(
-        engine=str(asr_raw.get("engine", "paraformer")),
+        engine=str(asr_raw.get("engine", "qwen3-campp")),
+        qwen3_model=str(asr_raw.get("qwen3_model", "mlx-community/Qwen3-ASR-1.7B-bf16")),
         device=str(asr_raw.get("device", "cpu")),
         speaker_prefix=str(asr_raw.get("speaker_prefix", "说话人 ")),
         merge_gap_ms=int(asr_raw.get("merge_gap_ms", 2500)),
+        max_chunk_ms=int(asr_raw.get("max_chunk_ms", 25000)),
+        chunk_pad_ms=int(asr_raw.get("chunk_pad_ms", 150)),
         hotwords=str(asr_raw.get("hotwords", "")),
         min_audio_seconds=float(asr_raw.get("min_audio_seconds", 0.5)),
     )

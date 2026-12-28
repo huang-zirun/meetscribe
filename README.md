@@ -1,6 +1,6 @@
 # meetscribe — macOS 自动录屏录音、说话人分离与会议纪要工具
 
-专为 **Apple Silicon macOS（15+）** 设计的全本地、零订阅费会议记录流水线。针对 **腾讯会议（`com.tencent.meeting`）** 自动检测入会与散会，利用苹果原生 **ScreenCaptureKit** 同时抓取屏幕录像与双轨音频（系统音 + 麦克风），会后自动调用 **FunASR（Paraformer / SenseVoice + FSMN-VAD + CAM++）** 在本地完成离线转写与说话人分离，最后生成结构化的 Markdown 会议纪要。
+专为 **Apple Silicon macOS（15+）** 设计的全本地、零订阅费会议记录流水线。针对 **腾讯会议（`com.tencent.meeting`）** 自动检测入会与散会，利用苹果原生 **ScreenCaptureKit** 同时抓取屏幕录像与双轨音频（系统音 + 麦克风），会后默认采用高精度两阶段本地流水线（**FunASR `FSMN-VAD + CAM++`** 分人切段 → **`Qwen3-ASR-1.7B` MLX** 逐段精转），并支持随时切换 `Paraformer-zh` / `SenseVoiceSmall`，最后生成结构化的 Markdown 会议纪要。
 
 ## 为什么采用双轨 + 声纹分离
 
@@ -58,7 +58,7 @@ uv sync
 uv sync --extra asr
 ```
 
-首次运行 `transcribe` / `process` 时会自动下载 FunASR 开源权重（`paraformer-zh`、`fsmn-vad`、`ct-punc`、`cam++`）到本地缓存，之后可完全离线运行。
+首次运行 `transcribe` / `process` 时会自动下载开源权重到本地缓存（默认 `Qwen3-ASR-1.7B-bf16` + `FSMN-VAD` + `CAM++` + `Paraformer-zh` 切段），之后可完全离线运行。如想追求极速轻量，可在 `config.toml` 中将 `engine` 改为 `"paraformer"` 或 `"sensevoice"`。
 
 ### 4. 配置
 

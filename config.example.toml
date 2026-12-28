@@ -68,15 +68,24 @@ meeting_title_keywords = [
 ]
 
 [asr]
-# 转写引擎：paraformer（中文+热词+CAM++ 说话人分离首选）| sensevoice（多语种极速）
-engine = "paraformer"
-# 推理设备：cpu（Apple Silicon 上 FunASR 的 cpu/Accelerate 往往比 mps 更稳更快）| mps
+# 转写引擎：
+#   qwen3-campp（默认推荐）：FSMN-VAD + CAM++ 声纹分人切段 → Qwen3-ASR-1.7B (MLX) 逐段精转
+#   paraformer（极速轻量）：FunASR Paraformer-zh + FSMN-VAD + CT-Punc + CAM++
+#   sensevoice（多语种极速）：SenseVoiceSmall + FSMN-VAD + CAM++
+engine = "qwen3-campp"
+# Qwen3-ASR MLX 权重（M4 24GB 推荐 bf16，追求更省内存可换 0.6B）
+qwen3_model = "mlx-community/Qwen3-ASR-1.7B-bf16"
+# FunASR VAD/CAM++ 推理设备：cpu（Apple Silicon 上通常比 mps 更稳更快）| mps
 device = "cpu"
 # 说话人前缀（例如 "说话人 " -> "说话人 1"）
 speaker_prefix = "说话人 "
 # 同一说话人相邻两句间隔小于该值（毫秒）时自动合并为一段
 merge_gap_ms = 2500
-# 可选：自定义热词（空格分隔，仅 paraformer 生效），适合放论文/组会专有名词
+# 喂给 Qwen3-ASR 的单段最长时长（毫秒），避免超过 30 秒甜点区
+max_chunk_ms = 25000
+# 切片前后保留的静音缓冲（毫秒），防吞字头字尾
+chunk_pad_ms = 150
+# 可选：自定义热词/学术术语（空格或逗号分隔），会作为 Qwen3-ASR context 提示词与 Paraformer hotword 注入
 hotwords = ""
 # 最小有效音频时长（秒），低于该值跳过转写
 min_audio_seconds = 0.5
