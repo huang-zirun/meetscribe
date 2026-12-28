@@ -190,6 +190,15 @@ class FunASRBackend:
             return self._funasr_models[kind]
 
         try:
+            import platform
+            import torch
+            if platform.system() == "Darwin" and hasattr(torch.backends, "mkldnn"):
+                # PyTorch 2.16 ARM64 mkldnn LSTM throws `RuntimeError: could not create a primitive`.
+                torch.backends.mkldnn.enabled = False
+        except Exception:
+            pass
+
+        try:
             from funasr import AutoModel
         except ImportError as exc:
             raise RuntimeError(
