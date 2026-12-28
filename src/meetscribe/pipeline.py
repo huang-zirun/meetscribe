@@ -17,7 +17,7 @@ from .markdown import (
     render_transcript_markdown,
     save_transcript_bundle,
 )
-from .summarize import call_openai_compatible, render_offline_draft, render_prompt_bundle
+from .summarize import generate_minutes_markdown, render_offline_draft, render_prompt_bundle
 from .transcribe import FunASRBackend, TranscriberBackend, wav_duration_seconds
 
 
@@ -103,7 +103,7 @@ def summarize_meeting(meeting_dir: Path, cfg: AppConfig) -> Path:
     minutes_path = meeting_dir / "minutes.md"
     if cfg.llm.enabled and segments:
         try:
-            content = call_openai_compatible(cfg.llm, transcript_md, meta)
+            content = generate_minutes_markdown(cfg.llm, transcript_md, meta)
             minutes_path.write_text(content, encoding="utf-8")
             return minutes_path
         except Exception as exc:

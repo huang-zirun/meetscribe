@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 from typing import Any
 import urllib.error
 import urllib.request
@@ -174,3 +178,92 @@ def call_openai_compatible(cfg: LLMConfig, transcript_md: str, meta: dict[str, A
     if not content:
         raise RuntimeError("LLM 返回内容为空")
     return content + "\n"
+
+
+def resolve_agy_binary(configured: str) -> Path | None:
+    if configured.strip():
+        candidate = Path(configured).expanduser()
+        if candidate.is_file():
+            return candidate
+    found = shutil.which("agy")
+    return Path(found) if found else None
+
+
+def call_agy_cli(cfg: LLMConfig, transcript_md: str, meta: dict[str, Any]) -> str:
+    binary = resolve_agy_binary(cfg.agy_binary)
+    if binary is None:
+        raise RuntimeError(f"未找到 agy CLI：{cfg.agy_binary}")
+
+    prompt = (
+        f"{SYSTEM_PROMPT}\n\n"
+        f"---\n\n"
+        f"{build_user_prompt(transcript_md, meta, max_chars=cfg.max_transcript_chars)}"
+    )
+    timeout_s = max(30, int(cfg.timeout_s))
+    cmd = [
+        str(binary),
+        "-p",
+        prompt,
+        "--model",
+        cfg.agy_model,
+        "--disable-slash-commands",
+        "--print-timeout",
+        f"{timeout_s}s",
+        "--output-format",
+        "json",
+    ]
+    with tempfile.TemporaryDirectory(prefix="meetscribe_agy_") as tmp_dir:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=tmp_dir,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s + 30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"agy CLI 调用超时（>{timeout_s}s）") from exc
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[:400]
+        raise RuntimeError(f"agy CLI 返回非零退出码 {proc.returncode}: {detail}")
+
+    raw_out = (proc.stdout or "").strip()
+    if not raw_out:
+        raise RuntimeError("agy CLI 标准输出为空")
+
+    # Parse JSON response (tolerant of leading warnings before the JSON object)
+    parsed: dict[str, Any] | None = None
+    for line in reversed(raw_out.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                parsed = json.loads(stripped)
+                break
+            except json.JSONDecodeError:
+                continue
+    if parsed is None:
+        raise RuntimeError(f"无法解析 agy CLI JSON 输出：{raw_out[:300]}")
+
+    status = str(parsed.get("status") or "")
+    if status != "SUCCESS":
+        raise RuntimeError(f"agy CLI 执行状态异常：{status}")
+
+    content = str(parsed.get("response") or "").strip()
+    if not content:
+        raise RuntimeError("agy CLI 返回的 response 为空")
+    return content + "\n"
+
+
+def generate_minutes_markdown(cfg: LLMConfig, transcript_md: str, meta: dict[str, Any]) -> str:
+    mode = cfg.backend.lower()
+    if mode == "openai":
+        return call_openai_compatible(cfg, transcript_md, meta)
+    if mode == "agy":
+        return call_agy_cli(cfg, transcript_md, meta)
+    if mode == "auto":
+        if cfg.openai_enabled:
+            return call_openai_compatible(cfg, transcript_md, meta)
+        return call_agy_cli(cfg, transcript_md, meta)
+    raise RuntimeError(f"不支持的 LLM 后端：{cfg.backend}")

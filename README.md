@@ -9,7 +9,7 @@
   - `mic.wav`（麦克风独立音轨）→ 直接标记为“我”（可在配置中改为自定义称呼），即使多人抢话也不会混淆。
   - `remote.wav`（腾讯会议系统音轨）→ 经过 `FSMN-VAD` + `CAM++` 声纹聚类，自动区分 `说话人 1`、`说话人 2`…
 - **同时保留录像与纪要**：`meeting.mp4` 采用硬件加速 H.264（默认 10 fps，共享 PPT/公式清晰且体积小），并附带系统音轨方便 QuickTime 回放。
-- **不绑定付费 API**：转写与说话人分离 100% 离线免费；纪要生成支持本地 **Ollama**、任意 **OpenAI 兼容接口**，未配置 LLM 时也会自动生成说话时长统计、`minutes.md` 初稿与 `minutes_prompt.md`。
+- **不绑定付费 API**：转写与说话人分离 100% 离线免费；纪要生成默认自动复用本机已登录的 **`agy` CLI**（`gemini-helium-medium`，免额外 API Key），同时也支持本地 **Ollama** 或任意 **OpenAI 兼容接口**；若均不可用也会自动生成说话时长统计、`minutes.md` 初稿与 `minutes_prompt.md`。
 
 ## 目录结构
 

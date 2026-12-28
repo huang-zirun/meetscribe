@@ -99,10 +99,13 @@ class ASRConfig:
 
 @dataclass
 class LLMConfig:
+    backend: str = "auto"  # auto | agy | openai | none
+    agy_binary: str = "~/.local/bin/agy"
+    agy_model: str = "gemini-helium-medium"
     base_url: str = ""
     model: str = ""
     api_key_env: str = "MEETSCRIBE_LLM_API_KEY"
-    timeout_s: int = 120
+    timeout_s: int = 180
     temperature: float = 0.2
     max_transcript_chars: int = 60000
 
@@ -111,8 +114,19 @@ class LLMConfig:
         return os.environ.get(self.api_key_env, "").strip()
 
     @property
-    def enabled(self) -> bool:
+    def openai_enabled(self) -> bool:
         return bool(self.base_url.strip() and self.model.strip())
+
+    @property
+    def enabled(self) -> bool:
+        mode = self.backend.lower()
+        if mode == "none":
+            return False
+        if mode == "openai":
+            return self.openai_enabled
+        if mode == "agy":
+            return True
+        return self.openai_enabled or bool(self.agy_binary.strip())
 
 
 @dataclass
@@ -196,10 +210,13 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
     )
 
     llm = LLMConfig(
+        backend=str(llm_raw.get("backend", "auto")).strip(),
+        agy_binary=str(llm_raw.get("agy_binary", "~/.local/bin/agy")).strip(),
+        agy_model=str(llm_raw.get("agy_model", "gemini-helium-medium")).strip(),
         base_url=os.environ.get("MEETSCRIBE_LLM_BASE_URL", str(llm_raw.get("base_url", ""))).strip(),
         model=os.environ.get("MEETSCRIBE_LLM_MODEL", str(llm_raw.get("model", ""))).strip(),
         api_key_env=str(llm_raw.get("api_key_env", "MEETSCRIBE_LLM_API_KEY")),
-        timeout_s=int(llm_raw.get("timeout_s", 120)),
+        timeout_s=int(llm_raw.get("timeout_s", 180)),
         temperature=float(llm_raw.get("temperature", 0.2)),
         max_transcript_chars=int(llm_raw.get("max_transcript_chars", 60000)),
     )

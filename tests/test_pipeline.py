@@ -5,10 +5,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from meetscribe.config import load_config
+from meetscribe.config import LLMConfig, load_config
 from meetscribe.markdown import TranscriptSegment
 from meetscribe.pipeline import process_meeting, rename_speakers
-from meetscribe.summarize import render_offline_draft
+from meetscribe.summarize import call_agy_cli, render_offline_draft
 
 
 class FakeBackend:
@@ -36,7 +36,30 @@ class PipelineAndConfigTests(unittest.TestCase):
         self.assertEqual(cfg.recorder.target_bundle_id, "com.tencent.meeting")
         self.assertEqual(cfg.asr.engine, "qwen3-campp")
         self.assertEqual(cfg.asr.qwen3_model, "mlx-community/Qwen3-ASR-1.7B-bf16")
-        self.assertFalse(cfg.llm.enabled)
+        self.assertEqual(cfg.llm.backend, "auto")
+        self.assertEqual(cfg.llm.agy_model, "gemini-helium-medium")
+        self.assertTrue(cfg.llm.enabled)
+
+    def test_call_agy_cli_parses_json_response(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        cfg = LLMConfig(backend="agy", agy_binary="/usr/bin/true", agy_model="gemini-helium-medium")
+        fake_proc = MagicMock(
+            returncode=0,
+            stdout=json.dumps({"status": "SUCCESS", "response": "# 测试纪要\n\n完成\n"}, ensure_ascii=False),
+            stderr="",
+        )
+        with patch("meetscribe.summarize.resolve_agy_binary", return_value=Path("/usr/bin/true")), \
+             patch("meetscribe.summarize.subprocess.run", return_value=fake_proc) as run_mock:
+            out = call_agy_cli(cfg, "**[00:00:00] 我**：测试", {"started_at": "2026-12-28"})
+
+        self.assertIn("# 测试纪要", out)
+        called_cmd = run_mock.call_args.args[0]
+        self.assertIn("--model", called_cmd)
+        self.assertIn("gemini-helium-medium", called_cmd)
+        self.assertIn("--disable-slash-commands", called_cmd)
+        self.assertIn("--output-format", called_cmd)
+        self.assertIn("json", called_cmd)
 
     def test_qwen3_helpers_slice_and_group(self) -> None:
         import wave
@@ -73,6 +96,7 @@ class PipelineAndConfigTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cfg = load_config(config_path=root / "config.example.toml", root_dir=root)
         cfg.general.self_name = "场爷"
+        cfg.llm.backend = "none"
 
         with tempfile.TemporaryDirectory() as tmp:
             meeting_dir = Path(tmp) / "2026-12-28_21-00-00"
