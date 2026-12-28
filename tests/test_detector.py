@@ -44,6 +44,20 @@ class DetectorTests(unittest.TestCase):
         self.assertEqual(res.confidence, "high")
         self.assertEqual(res.meeting_id, "337938212")
 
+    def test_ignores_hidden_idle_tencent_meeting_windows(self) -> None:
+        # Real window snapshot from TencentMeeting 3.50.0 when idle in background
+        probe = {
+            "apps": [{"bundleId": "com.tencent.meeting", "pid": 9509}],
+            "windows": [
+                {"layer": 0, "width": 840, "height": 547, "title": "", "isOnScreen": False},
+                {"layer": 0, "width": 1280, "height": 720, "title": "TencentMeeting", "isOnScreen": False},
+                {"layer": 0, "width": 720, "height": 480, "title": "腾讯会议", "isOnScreen": False},
+                {"layer": 0, "width": 1280, "height": 720, "title": "TencentMeeting", "isOnScreen": True},
+            ],
+        }
+        res = evaluate_probe(probe, self.cfg)
+        self.assertFalse(res.active)
+
     def test_app_trigger_mode(self) -> None:
         cfg = DetectorConfig(trigger_mode="app")
         probe = {

@@ -51,6 +51,7 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
 
     ignore_kws = [kw.lower() for kw in cfg.ignore_title_keywords if kw.strip()]
     strong_kws = [kw.lower() for kw in cfg.meeting_title_keywords if kw.strip()]
+    generic_idle_titles = {"", "腾讯会议", "tencentmeeting", "tencent meeting", "voov meeting"}
 
     best_medium: DetectionResult | None = None
     for win in windows:
@@ -64,6 +65,7 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
 
         title = str(win.get("title") or "").strip()
         title_lower = title.lower()
+        is_on_screen = bool(win.get("isOnScreen", True))
 
         if title and any(kw in title_lower for kw in ignore_kws):
             continue
@@ -78,9 +80,14 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
                 meeting_id=meeting_id,
             )
 
-        # Tencent Meeting often leaves titles blank if Screen Recording permission
-        # is not granted yet; a large layer-0 window is still a reliable fallback.
-        if best_medium is None and (width >= 760 and height >= 500):
+        # Avoid false triggers from Tencent Meeting's hidden background/launcher windows.
+        # Only fall back to size heuristic for visible non-generic windows.
+        if (
+            best_medium is None
+            and is_on_screen
+            and title_lower not in generic_idle_titles
+            and (width >= 760 and height >= 500)
+        ):
             best_medium = DetectionResult(
                 active=True,
                 confidence="medium",
