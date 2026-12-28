@@ -58,7 +58,16 @@ uv sync
 uv sync --extra asr
 ```
 
-首次运行 `transcribe` / `process` 时会自动下载开源权重到本地缓存（默认 `Qwen3-ASR-1.7B-bf16` + `FSMN-VAD` + `CAM++` + `Paraformer-zh` 切段），之后可完全离线运行。如想追求极速轻量，可在 `config.toml` 中将 `engine` 改为 `"paraformer"` 或 `"sensevoice"`。
+首次运行 `transcribe` / `process` 时会自动下载 FunASR 权重（`FSMN-VAD` + `CAM++` + `Paraformer-zh`）到本地缓存。在国内网络环境下，建议通过 **ModelScope（魔搭）** 高速下载 `Qwen/Qwen3-ASR-1.7B` 并用自带脚本一键转换为 MLX 单文件格式（完全免访问 Hugging Face）：
+
+```bash
+uv run --no-sync python -c "from modelscope import snapshot_download; print(snapshot_download('Qwen/Qwen3-ASR-1.7B'))"
+uv run --no-sync python scripts/convert_qwen3_ms_to_mlx.py \
+  ~/.cache/modelscope/models/Qwen--Qwen3-ASR-1.7B/snapshots/master \
+  ~/.cache/meetscribe/models/Qwen3-ASR-1.7B-mlx
+```
+
+如想追求极速轻量，可在 `config.toml` 中将 `engine` 改为 `"paraformer"` 或 `"sensevoice"`。
 
 ### 4. 配置
 

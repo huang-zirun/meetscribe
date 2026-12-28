@@ -87,7 +87,7 @@ class DetectorConfig:
 @dataclass
 class ASRConfig:
     engine: str = "qwen3-campp"
-    qwen3_model: str = "mlx-community/Qwen3-ASR-1.7B-bf16"
+    qwen3_model: str = "~/.cache/meetscribe/models/Qwen3-ASR-1.7B-mlx"
     device: str = "cpu"
     speaker_prefix: str = "说话人 "
     merge_gap_ms: int = 2500
@@ -199,7 +199,7 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
 
     asr = ASRConfig(
         engine=str(asr_raw.get("engine", "qwen3-campp")),
-        qwen3_model=str(asr_raw.get("qwen3_model", "mlx-community/Qwen3-ASR-1.7B-bf16")),
+        qwen3_model=str(asr_raw.get("qwen3_model", "~/.cache/meetscribe/models/Qwen3-ASR-1.7B-mlx")),
         device=str(asr_raw.get("device", "cpu")),
         speaker_prefix=str(asr_raw.get("speaker_prefix", "说话人 ")),
         merge_gap_ms=int(asr_raw.get("merge_gap_ms", 2500)),

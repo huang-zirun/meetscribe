@@ -73,8 +73,8 @@ meeting_title_keywords = [
 #   paraformer（极速轻量）：FunASR Paraformer-zh + FSMN-VAD + CT-Punc + CAM++
 #   sensevoice（多语种极速）：SenseVoiceSmall + FSMN-VAD + CAM++
 engine = "qwen3-campp"
-# Qwen3-ASR MLX 权重（M4 24GB 推荐 bf16，追求更省内存可换 0.6B）
-qwen3_model = "mlx-community/Qwen3-ASR-1.7B-bf16"
+# Qwen3-ASR MLX 权重（优先填本地转换目录以完全离线；若走 HF 亦可填 mlx-community/Qwen3-ASR-1.7B-bf16）
+qwen3_model = "~/.cache/meetscribe/models/Qwen3-ASR-1.7B-mlx"
 # FunASR VAD/CAM++ 推理设备：cpu（Apple Silicon 上通常比 mps 更稳更快）| mps
 device = "cpu"
 # 说话人前缀（例如 "说话人 " -> "说话人 1"）

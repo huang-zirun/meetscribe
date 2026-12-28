@@ -261,7 +261,11 @@ class FunASRBackend:
             raise RuntimeError(
                 "未安装 qwen3-asr-mlx。请先运行 `uv sync --extra asr`。"
             ) from exc
-        model = Qwen3ASR.from_pretrained(self.cfg.qwen3_model)
+        model_ref = self.cfg.qwen3_model
+        expanded = Path(model_ref).expanduser()
+        if expanded.is_dir():
+            model_ref = str(expanded)
+        model = Qwen3ASR.from_pretrained(model_ref)
         self._qwen3_model = model
         return model
 

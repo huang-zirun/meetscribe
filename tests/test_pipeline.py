@@ -35,7 +35,7 @@ class PipelineAndConfigTests(unittest.TestCase):
         cfg = load_config(config_path=root / "config.example.toml", root_dir=root)
         self.assertEqual(cfg.recorder.target_bundle_id, "com.tencent.meeting")
         self.assertEqual(cfg.asr.engine, "qwen3-campp")
-        self.assertEqual(cfg.asr.qwen3_model, "mlx-community/Qwen3-ASR-1.7B-bf16")
+        self.assertEqual(cfg.asr.qwen3_model, "~/.cache/meetscribe/models/Qwen3-ASR-1.7B-mlx")
         self.assertEqual(cfg.llm.backend, "auto")
         self.assertEqual(cfg.llm.agy_model, "gemini-helium-medium")
         self.assertTrue(cfg.llm.enabled)
