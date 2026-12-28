@@ -89,6 +89,10 @@ class PipelineAndConfigTests(unittest.TestCase):
             self.assertTrue(outputs["minutes"].is_file())
             self.assertTrue((meeting_dir / "speakers.json").is_file())
             self.assertTrue((meeting_dir / "minutes_prompt.md").is_file())
+            prompt_text = (meeting_dir / "minutes_prompt.md").read_text(encoding="utf-8")
+            self.assertIn("**会议摘要**", prompt_text)
+            self.assertIn("待办事项", prompt_text)
+            self.assertIn("分时段过程复盘", prompt_text)
 
             tr_text = outputs["transcript"].read_text(encoding="utf-8")
             self.assertIn("说话人 1", tr_text)
