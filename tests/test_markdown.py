@@ -31,8 +31,8 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(merged[0].text, "大家好，开始组会。")
         self.assertEqual(merged[0].end_ms, 5000)
 
-        spk_map = build_default_speaker_map(merged, self_name="场爷", speaker_prefix="说话人 ")
-        self.assertEqual(spk_map["SELF"], "场爷")
+        spk_map = build_default_speaker_map(merged, self_name="小明", speaker_prefix="说话人 ")
+        self.assertEqual(spk_map["SELF"], "小明")
         self.assertEqual(spk_map["SPEAKER_0"], "说话人 1")
         self.assertEqual(spk_map["SPEAKER_1"], "说话人 2")
 
@@ -41,7 +41,7 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(stats[0]["speaker_id"], "SPEAKER_0")
         md = render_transcript_markdown(labeled, {"started_at": "2026-12-28 21:00:00"}, spk_map)
         self.assertIn("**[00:00:00] 说话人 1**：大家好，开始组会。", md)
-        self.assertIn("**[00:00:06] 场爷**：老师好，我先汇报进度。", md)
+        self.assertIn("**[00:00:06] 小明**：老师好，我先汇报进度。", md)
 
 
 if __name__ == "__main__":

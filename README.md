@@ -126,3 +126,7 @@ recordings/2026-12-28_21-00-00/
 ```bash
 make test
 ```
+
+## 开源协议
+
+[MIT License](./LICENSE)

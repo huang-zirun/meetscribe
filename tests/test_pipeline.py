@@ -95,7 +95,7 @@ class PipelineAndConfigTests(unittest.TestCase):
     def test_end_to_end_pipeline_and_rename(self) -> None:
         root = Path(__file__).resolve().parents[1]
         cfg = load_config(config_path=root / "config.example.toml", root_dir=root)
-        cfg.general.self_name = "场爷"
+        cfg.general.self_name = "小明"
         cfg.llm.backend = "none"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,7 +121,7 @@ class PipelineAndConfigTests(unittest.TestCase):
             tr_text = outputs["transcript"].read_text(encoding="utf-8")
             self.assertIn("说话人 1", tr_text)
             self.assertIn("说话人 2", tr_text)
-            self.assertIn("场爷", tr_text)
+            self.assertIn("小明", tr_text)
 
             rename_speakers(
                 meeting_dir,
