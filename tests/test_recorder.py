@@ -9,7 +9,9 @@ from meetscribe.config import AppConfig
 from meetscribe.recorder import (
     RecorderSession,
     _extract_matching_pids,
+    _is_open_kevent_race,
     _parse_stopped_event,
+    _read_probe_json_with_retry,
     _resolve_app_bundle,
 )
 
@@ -72,6 +74,27 @@ class RecorderHelperTests(unittest.TestCase):
                 self.assertIn("--stderr", cmd)
             else:
                 self.assertEqual(Path(cmd[0]), exe)
+
+
+    def test_open_kevent_race_detection_and_json_recovery(self) -> None:
+        self.assertTrue(
+            _is_open_kevent_race(
+                "Unable to block on applications (initial call to kevent() failed: No such process)",
+                "",
+            )
+        )
+        self.assertFalse(
+            _is_open_kevent_race(
+                "Unable to block on applications (initial call to kevent() failed: No such process)",
+                "ERROR: crash",
+            )
+        )
+        self.assertFalse(_is_open_kevent_race("LSOpenURLsWithRole() failed", ""))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "probe.json"
+            p.write_text('{"screenRecordingGranted": true}', encoding="utf-8")
+            self.assertEqual(_read_probe_json_with_retry(p), {"screenRecordingGranted": True})
 
 
 if __name__ == "__main__":

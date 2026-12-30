@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 
 from .config import AppConfig
@@ -98,6 +99,28 @@ def _signal_pids(pids: list[int], sig: int) -> None:
             pass
 
 
+def _is_open_kevent_race(open_stderr: str, app_stderr: str) -> bool:
+    """`open -W` can fail with ESRCH when a fast `.app` exits before kevent attaches."""
+    return "kevent() failed: No such process" in (open_stderr or "") and not (app_stderr or "").strip()
+
+
+def _read_probe_json_with_retry(out_path: Path, timeout_s: float = 0.5) -> dict[str, Any] | None:
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if out_path.is_file():
+            raw = out_path.read_text(encoding="utf-8", errors="ignore").strip()
+            if raw:
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except json.JSONDecodeError:
+                    pass
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.05)
+
+
 def run_probe(cfg: AppConfig) -> dict[str, Any]:
     binary = cfg.resolve_path(cfg.recorder.binary)
     if not binary.is_file():
@@ -134,6 +157,10 @@ def run_probe(cfg: AppConfig) -> dict[str, Any]:
             stdout = out_path.read_text(encoding="utf-8", errors="ignore") if out_path.is_file() else ""
             stderr = err_path.read_text(encoding="utf-8", errors="ignore") if err_path.is_file() else ""
             if proc.returncode != 0:
+                if _is_open_kevent_race(proc.stderr or "", stderr):
+                    recovered = _read_probe_json_with_retry(out_path)
+                    if recovered is not None:
+                        return recovered
                 detail = (stderr or proc.stderr or "").strip() or f"exit code {proc.returncode}"
                 raise RuntimeError(f"probe 启动失败: {detail}")
             if not stdout.strip():
