@@ -69,6 +69,20 @@ def run_watcher(cfg: AppConfig) -> int:
     )
 
     try:
+        startup_probe = run_probe(cfg)
+        screen_ok = bool(startup_probe.get("screenRecordingGranted"))
+        mic_status = str(startup_probe.get("microphoneStatus") or "unknown")
+        if not screen_ok or mic_status != "authorized":
+            msg = (
+                f"权限未就绪 (screen_recording={screen_ok}, microphone={mic_status})，"
+                "请在系统设置 → 隐私与安全性中为 MeetScribe.app 开启录屏与麦克风权限。"
+            )
+            print(f"[watch] 警告: {msg}", file=sys.stderr, flush=True)
+            notify("MeetScribe 权限未就绪", msg[:120], enabled=cfg.general.notify)
+    except Exception as exc:
+        print(f"[watch] 启动自检失败: {exc}", file=sys.stderr, flush=True)
+
+    try:
         while not stop_flag:
             now = time.monotonic()
             try:
@@ -82,7 +96,13 @@ def run_watcher(cfg: AppConfig) -> int:
 
             # Recover state if the recorder process exited unexpectedly
             if active_session is not None and not active_session.is_running:
-                print("[watch] 录屏进程已自行退出，复位状态。", file=sys.stderr, flush=True)
+                stopped_info = active_session.stop()
+                detail = str(stopped_info.get("warnings") or stopped_info.get("error") or "").strip()
+                if detail:
+                    print(f"[watch] 录屏进程异常退出: {detail}", file=sys.stderr, flush=True)
+                    notify("MeetScribe 录制异常退出", detail[:120], enabled=cfg.general.notify)
+                else:
+                    print("[watch] 录屏进程已自行退出，复位状态。", file=sys.stderr, flush=True)
                 active_session = None
                 sm.recording = False
 

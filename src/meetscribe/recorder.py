@@ -3,12 +3,99 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
+import tempfile
 from typing import Any
 
 from .config import AppConfig
+
+OPEN_BIN = Path("/usr/bin/open")
+PS_BIN = Path("/bin/ps")
+
+
+def _resolve_app_bundle(binary: Path) -> Path | None:
+    """Returns `<Name>.app` when `binary` resides at `<Name>.app/Contents/MacOS/<exe>`."""
+    resolved = binary.resolve()
+    parts = resolved.parts
+    if len(parts) >= 4 and parts[-2] == "MacOS" and parts[-3] == "Contents" and parts[-4].endswith(".app"):
+        return resolved.parents[2]
+    return None
+
+
+def _should_launch_via_open(binary: Path) -> Path | None:
+    """Launch `.app` via LaunchServices (`open`) so macOS TCC attributes permissions to the app bundle."""
+    if sys.platform != "darwin" or not OPEN_BIN.is_file():
+        return None
+    return _resolve_app_bundle(binary)
+
+
+def _parse_stopped_event(stdout: str, stderr: str) -> dict[str, Any]:
+    events: list[dict[str, Any]] = []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    stopped_event = next((e for e in reversed(events) if e.get("event") == "stopped"), {})
+    if stderr and stderr.strip():
+        stopped_event["warnings"] = stderr.strip()
+    return stopped_event
+
+
+def _extract_matching_pids(ps_output: str, binary: Path, output_dir: Path) -> list[int]:
+    """Finds exact MeetScribeRecorder PIDs for `output_dir`, excluding `/usr/bin/open` wrappers."""
+    bin_str = str(binary.resolve())
+    marker = f"--output-dir {output_dir}"
+    pids: list[int] = []
+    for raw_line in ps_output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        pid_str, cmdline = parts
+        if not pid_str.isdigit():
+            continue
+        if not (cmdline == bin_str or cmdline.startswith(bin_str + " ")):
+            continue
+        idx = cmdline.find(marker)
+        if idx == -1:
+            continue
+        after_idx = idx + len(marker)
+        if after_idx == len(cmdline) or cmdline[after_idx].isspace():
+            pids.append(int(pid_str))
+    return pids
+
+
+def _find_recorder_pids(binary: Path, output_dir: Path) -> list[int]:
+    if not PS_BIN.is_file():
+        return []
+    proc = subprocess.run(
+        [str(PS_BIN), "-ax", "-o", "pid=,command="],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return _extract_matching_pids(proc.stdout, binary=binary, output_dir=output_dir)
+
+
+def _signal_pids(pids: list[int], sig: int) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
 
 
 def run_probe(cfg: AppConfig) -> dict[str, Any]:
@@ -17,6 +104,43 @@ def run_probe(cfg: AppConfig) -> dict[str, Any]:
         raise FileNotFoundError(
             f"未找到原生录屏程序: {binary}。请先运行 `make build` 编译。"
         )
+    app_bundle = _should_launch_via_open(binary)
+    if app_bundle is not None:
+        with tempfile.TemporaryDirectory(prefix="meetscribe_probe_") as tmp:
+            out_path = Path(tmp) / "probe.out.json"
+            err_path = Path(tmp) / "probe.err.log"
+            proc = subprocess.run(
+                [
+                    str(OPEN_BIN),
+                    "-W",
+                    "-n",
+                    "-g",
+                    "-a",
+                    str(app_bundle),
+                    "--stdout",
+                    str(out_path),
+                    "--stderr",
+                    str(err_path),
+                    "--args",
+                    "probe",
+                    "--bundle-id",
+                    cfg.recorder.target_bundle_id,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            stdout = out_path.read_text(encoding="utf-8", errors="ignore") if out_path.is_file() else ""
+            stderr = err_path.read_text(encoding="utf-8", errors="ignore") if err_path.is_file() else ""
+            if proc.returncode != 0:
+                detail = (stderr or proc.stderr or "").strip() or f"exit code {proc.returncode}"
+                raise RuntimeError(f"probe 启动失败: {detail}")
+            if not stdout.strip():
+                detail = (stderr or proc.stderr or "").strip() or "stdout 为空"
+                raise RuntimeError(f"probe 输出为空: {detail}")
+            return json.loads(stdout)
+
     proc = subprocess.run(
         [str(binary), "probe", "--bundle-id", cfg.recorder.target_bundle_id],
         check=True,
@@ -30,15 +154,16 @@ def run_probe(cfg: AppConfig) -> dict[str, Any]:
 class RecorderSession:
     def __init__(self, cfg: AppConfig, output_dir: Path, duration_s: float = 0.0) -> None:
         self.cfg = cfg
-        self.output_dir = output_dir
+        self.output_dir = output_dir.resolve()
         self.duration_s = duration_s
         self.process: subprocess.Popen[str] | None = None
         self.started_event: dict[str, Any] | None = None
+        self._via_open = False
+        self.stdout_log = self.output_dir / "recorder.out.log"
+        self.stderr_log = self.output_dir / "recorder.err.log"
 
-    def build_command(self) -> list[str]:
-        binary = self.cfg.resolve_path(self.cfg.recorder.binary)
-        cmd = [
-            str(binary),
+    def build_recorder_args(self) -> list[str]:
+        args = [
             "record",
             "--output-dir",
             str(self.output_dir),
@@ -56,12 +181,33 @@ class RecorderSession:
             str(self.duration_s),
         ]
         if not self.cfg.recorder.record_mic:
-            cmd.append("--no-mic")
+            args.append("--no-mic")
         if not self.cfg.recorder.record_video:
-            cmd.append("--no-video")
+            args.append("--no-video")
         if self.cfg.recorder.target_app_audio_only:
-            cmd.append("--target-app-audio-only")
-        return cmd
+            args.append("--target-app-audio-only")
+        return args
+
+    def build_command(self) -> list[str]:
+        binary = self.cfg.resolve_path(self.cfg.recorder.binary)
+        args = self.build_recorder_args()
+        app_bundle = _should_launch_via_open(binary)
+        if app_bundle is not None:
+            return [
+                str(OPEN_BIN),
+                "-W",
+                "-n",
+                "-g",
+                "-a",
+                str(app_bundle),
+                "--stdout",
+                str(self.stdout_log),
+                "--stderr",
+                str(self.stderr_log),
+                "--args",
+                *args,
+            ]
+        return [str(binary), *args]
 
     def start(self) -> None:
         binary = self.cfg.resolve_path(self.cfg.recorder.binary)
@@ -70,6 +216,11 @@ class RecorderSession:
                 f"未找到原生录屏程序: {binary}。请先运行 `make build` 编译。"
             )
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        app_bundle = _should_launch_via_open(binary)
+        self._via_open = app_bundle is not None
+        if self._via_open:
+            self.stdout_log.unlink(missing_ok=True)
+            self.stderr_log.unlink(missing_ok=True)
         cmd = self.build_command()
         self.process = subprocess.Popen(
             cmd,
@@ -78,53 +229,54 @@ class RecorderSession:
             text=True,
         )
 
+    def _read_outputs(self, pipe_stdout: str, pipe_stderr: str) -> tuple[str, str]:
+        if not self._via_open:
+            return pipe_stdout or "", pipe_stderr or ""
+        out_text = self.stdout_log.read_text(encoding="utf-8", errors="ignore") if self.stdout_log.is_file() else ""
+        err_text = self.stderr_log.read_text(encoding="utf-8", errors="ignore") if self.stderr_log.is_file() else ""
+        combined_err = "\n".join(part.strip() for part in (err_text, pipe_stderr) if part and part.strip())
+        return out_text, combined_err
+
     def wait_until_stopped(self) -> dict[str, Any]:
         if self.process is None:
             return {}
-        stdout, stderr = self.process.communicate()
-        events: list[dict[str, Any]] = []
-        for line in (stdout or "").splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                events.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
+        pipe_stdout, pipe_stderr = self.process.communicate()
+        stdout, stderr = self._read_outputs(pipe_stdout, pipe_stderr)
         if self.process.returncode not in (0, None):
-            err_msg = (stderr or "").strip() or f"exit code {self.process.returncode}"
+            err_msg = stderr.strip() or f"exit code {self.process.returncode}"
             raise RuntimeError(f"录屏进程异常退出: {err_msg}")
-        stopped_event = next((e for e in reversed(events) if e.get("event") == "stopped"), {})
-        if stderr and stderr.strip():
-            stopped_event["warnings"] = stderr.strip()
-        return stopped_event
+        return _parse_stopped_event(stdout, stderr)
 
     def stop(self, timeout_s: float = 20.0) -> dict[str, Any]:
         if self.process is None:
             return {}
+        binary = self.cfg.resolve_path(self.cfg.recorder.binary)
         if self.process.poll() is None:
-            self.process.send_signal(signal.SIGINT)
-            try:
-                stdout, stderr = self.process.communicate(timeout=timeout_s)
-            except subprocess.TimeoutExpired:
-                self.process.terminate()
-                stdout, stderr = self.process.communicate(timeout=5)
+            if self._via_open:
+                pids = _find_recorder_pids(binary, self.output_dir)
+                if pids:
+                    _signal_pids(pids, signal.SIGINT)
+                else:
+                    self.process.send_signal(signal.SIGINT)
+                try:
+                    pipe_stdout, pipe_stderr = self.process.communicate(timeout=timeout_s)
+                except subprocess.TimeoutExpired:
+                    pids = _find_recorder_pids(binary, self.output_dir)
+                    _signal_pids(pids, signal.SIGTERM)
+                    self.process.terminate()
+                    pipe_stdout, pipe_stderr = self.process.communicate(timeout=5)
+            else:
+                self.process.send_signal(signal.SIGINT)
+                try:
+                    pipe_stdout, pipe_stderr = self.process.communicate(timeout=timeout_s)
+                except subprocess.TimeoutExpired:
+                    self.process.terminate()
+                    pipe_stdout, pipe_stderr = self.process.communicate(timeout=5)
         else:
-            stdout, stderr = self.process.communicate()
+            pipe_stdout, pipe_stderr = self.process.communicate()
 
-        events: list[dict[str, Any]] = []
-        for line in (stdout or "").splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                events.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-        stopped_event = next((e for e in reversed(events) if e.get("event") == "stopped"), {})
-        if stderr and stderr.strip():
-            stopped_event["warnings"] = stderr.strip()
-        return stopped_event
+        stdout, stderr = self._read_outputs(pipe_stdout, pipe_stderr)
+        return _parse_stopped_event(stdout, stderr)
 
     @property
     def is_running(self) -> bool:
