@@ -12,6 +12,7 @@ from .config import load_config
 from .detector import evaluate_probe
 from .pipeline import process_meeting, rename_speakers, summarize_meeting, transcribe_meeting
 from .recorder import RecorderSession, run_probe
+from .voiceprint import VoiceprintStore, enroll_from_meeting
 from .watcher import run_watcher
 
 
@@ -53,6 +54,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="格式 SPEAKER_1=导师（可重复指定）",
     )
     p_ren.add_argument("--no-resummarize", action="store_true", help="不重跑纪要总结")
+
+    p_vp = sub.add_parser("enroll-voiceprint", help="从已转写会议中提取并保存本机声纹原型")
+    p_vp.add_argument("meeting_dir", type=Path, help="已转写的会议录制目录路径")
+    p_vp.add_argument(
+        "--map",
+        action="append",
+        required=True,
+        dest="mappings",
+        help="格式 SPEAKER_0=姓名（可重复指定）",
+    )
+    p_vp.add_argument("--update", action="store_true", help="与已有同名声纹按样本数加权融合")
+
+    sub.add_parser("list-voiceprints", help="查看当前本机声纹库")
 
     return parser
 
@@ -155,6 +169,31 @@ def main(argv: list[str] | None = None) -> int:
             resummarize=not args.no_resummarize,
         )
         print(f"已更新 -> {out}")
+        return 0
+
+    if args.command == "enroll-voiceprint":
+        mappings: dict[str, str] = {}
+        for item in args.mappings:
+            if "=" not in item:
+                print(f"ERROR: 无效映射参数 {item!r}，应为 ID=姓名", file=sys.stderr)
+                return 2
+            key, val = item.split("=", 1)
+            mappings[key.strip()] = val.strip()
+        results = enroll_from_meeting(
+            args.meeting_dir.resolve(),
+            cfg.asr,
+            mappings,
+            update=args.update,
+        )
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "list-voiceprints":
+        if not cfg.asr.voiceprint_dir.strip():
+            print("[]")
+            return 0
+        store = VoiceprintStore(Path(cfg.asr.voiceprint_dir))
+        print(json.dumps(store.list_speakers(), ensure_ascii=False, indent=2))
         return 0
 
     return 2

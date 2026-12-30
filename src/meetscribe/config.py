@@ -95,6 +95,9 @@ class ASRConfig:
     chunk_pad_ms: int = 150
     hotwords: str = ""
     min_audio_seconds: float = 0.5
+    voiceprint_dir: str = "~/.cache/meetscribe/voiceprints"
+    voiceprint_threshold: float = 0.55
+    voiceprint_margin: float = 0.08
 
 
 @dataclass
@@ -207,6 +210,9 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
         chunk_pad_ms=int(asr_raw.get("chunk_pad_ms", 150)),
         hotwords=str(asr_raw.get("hotwords", "")),
         min_audio_seconds=float(asr_raw.get("min_audio_seconds", 0.5)),
+        voiceprint_dir=str(asr_raw.get("voiceprint_dir", "~/.cache/meetscribe/voiceprints")),
+        voiceprint_threshold=float(asr_raw.get("voiceprint_threshold", 0.55)),
+        voiceprint_margin=float(asr_raw.get("voiceprint_margin", 0.08)),
     )
 
     llm = LLMConfig(

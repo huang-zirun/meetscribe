@@ -89,6 +89,11 @@ chunk_pad_ms = 150
 hotwords = ""
 # 最小有效音频时长（秒），低于该值跳过转写
 min_audio_seconds = 0.5
+# 本机声纹库目录（保存于 Git 仓外，留空可关闭自动认人）
+voiceprint_dir = "~/.cache/meetscribe/voiceprints"
+# 声纹余弦相似度阈值与领先次高分最小间隔
+voiceprint_threshold = 0.55
+voiceprint_margin = 0.08
 
 [llm]
 # 纪要生成后端：

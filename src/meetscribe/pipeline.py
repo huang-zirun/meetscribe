@@ -19,6 +19,7 @@ from .markdown import (
 )
 from .summarize import generate_minutes_markdown, render_offline_draft, render_prompt_bundle
 from .transcribe import FunASRBackend, TranscriberBackend, wav_duration_seconds
+from .voiceprint import auto_identify_speakers
 
 
 def _load_or_build_meta(meeting_dir: Path) -> dict[str, Any]:
@@ -86,6 +87,12 @@ def transcribe_meeting(
             self_name=cfg.general.self_name,
             speaker_prefix=cfg.asr.speaker_prefix,
         )
+        try:
+            vp_matches, _vp_diag = auto_identify_speakers(meeting_dir, merged, cfg.asr)
+            if vp_matches:
+                speaker_map.update(vp_matches)
+        except Exception as exc:
+            print(f"[voiceprint] 自动匹配跳过: {exc}", flush=True)
 
     labeled = apply_speaker_map(merged, speaker_map)
     save_transcript_bundle(meeting_dir, labeled, meta, speaker_map)
