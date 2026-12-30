@@ -58,6 +58,22 @@ class DetectorTests(unittest.TestCase):
         res = evaluate_probe(probe, self.cfg)
         self.assertFalse(res.active)
 
+    def test_matches_untitled_active_meeting_window_from_tencent_meeting_350(self) -> None:
+        # Real window snapshot from TencentMeeting 3.50.0 while inside an active meeting
+        probe = {
+            "apps": [{"bundleId": "com.tencent.meeting", "pid": 68671}],
+            "windows": [
+                {"layer": 0, "width": 1020, "height": 674, "title": "", "isOnScreen": False},
+                {"layer": 0, "width": 1399, "height": 674, "title": "", "isOnScreen": True},
+                {"layer": 0, "width": 1280, "height": 720, "title": "TencentMeeting", "isOnScreen": False},
+                {"layer": 0, "width": 720, "height": 480, "title": "腾讯会议", "isOnScreen": True},
+            ],
+        }
+        res = evaluate_probe(probe, self.cfg)
+        self.assertTrue(res.active)
+        self.assertEqual(res.confidence, "medium")
+        self.assertEqual(res.reason, "large_untitled_meeting_window")
+
     def test_app_trigger_mode(self) -> None:
         cfg = DetectorConfig(trigger_mode="app")
         probe = {

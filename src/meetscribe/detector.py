@@ -81,7 +81,20 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
             )
 
         # Avoid false triggers from Tencent Meeting's hidden background/launcher windows.
-        # Only fall back to size heuristic for visible non-generic windows.
+        # In TencentMeeting 3.50+, the active meeting window can have an empty title (e.g. 1399x674 / 1020x674),
+        # while the idle untitled window is smaller (e.g. 840x547, off-screen).
+        if (
+            best_medium is None
+            and title == ""
+            and (width >= 960 and height >= 560)
+        ):
+            best_medium = DetectionResult(
+                active=True,
+                confidence="medium",
+                reason="large_untitled_meeting_window",
+                window_title=title,
+            )
+
         if (
             best_medium is None
             and is_on_screen
