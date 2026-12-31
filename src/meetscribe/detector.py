@@ -49,6 +49,15 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
             meeting_id=extract_meeting_id(best_title),
         )
 
+    audio_info = probe_data.get("audio")
+    audio_supported = isinstance(audio_info, dict) and bool(audio_info.get("supported"))
+    if cfg.require_audio_active and audio_supported and not bool(audio_info.get("running")):
+        return DetectionResult(
+            active=False,
+            confidence="none",
+            reason="audio_inactive",
+        )
+
     ignore_kws = [kw.lower() for kw in cfg.ignore_title_keywords if kw.strip()]
     strong_kws = [kw.lower() for kw in cfg.meeting_title_keywords if kw.strip()]
     generic_idle_titles = {"", "腾讯会议", "tencentmeeting", "tencent meeting", "voov meeting"}
@@ -71,7 +80,7 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
             continue
 
         meeting_id = extract_meeting_id(title)
-        if meeting_id or (title and any(kw in title_lower for kw in strong_kws)):
+        if title and any(kw in title_lower for kw in strong_kws):
             return DetectionResult(
                 active=True,
                 confidence="high",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,194 @@ from .config import AppConfig
 
 OPEN_BIN = Path("/usr/bin/open")
 PS_BIN = Path("/bin/ps")
+_COREAUDIO_LIB: ctypes.CDLL | None = None
+_COREAUDIO_LOAD_FAILED = False
+
+
+def _fourcc(code: str) -> int:
+    raw = code.encode("ascii")
+    return (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3]
+
+
+class _AudioObjectPropertyAddress(ctypes.Structure):
+    _fields_ = [
+        ("mSelector", ctypes.c_uint32),
+        ("mScope", ctypes.c_uint32),
+        ("mElement", ctypes.c_uint32),
+    ]
+
+
+_K_AUDIO_OBJECT_SYSTEM_OBJECT = 1
+_K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL = _fourcc("glob")
+_K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN = 0
+_K_AUDIO_HARDWARE_PROPERTY_PROCESS_OBJECT_LIST = _fourcc("prs#")
+_K_AUDIO_PROCESS_PROPERTY_PID = _fourcc("ppid")
+_K_AUDIO_PROCESS_PROPERTY_IS_RUNNING = _fourcc("pir?")
+_K_AUDIO_PROCESS_PROPERTY_IS_RUNNING_INPUT = _fourcc("piri")
+_K_AUDIO_PROCESS_PROPERTY_IS_RUNNING_OUTPUT = _fourcc("piro")
+
+
+def _get_coreaudio_lib() -> ctypes.CDLL | None:
+    global _COREAUDIO_LIB, _COREAUDIO_LOAD_FAILED
+    if _COREAUDIO_LIB is not None:
+        return _COREAUDIO_LIB
+    if _COREAUDIO_LOAD_FAILED or sys.platform != "darwin":
+        return None
+    try:
+        lib = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+        addr_ptr = ctypes.POINTER(_AudioObjectPropertyAddress)
+        u32_ptr = ctypes.POINTER(ctypes.c_uint32)
+        lib.AudioObjectGetPropertyDataSize.argtypes = [
+            ctypes.c_uint32,
+            addr_ptr,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            u32_ptr,
+        ]
+        lib.AudioObjectGetPropertyDataSize.restype = ctypes.c_int32
+        lib.AudioObjectGetPropertyData.argtypes = [
+            ctypes.c_uint32,
+            addr_ptr,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            u32_ptr,
+            ctypes.c_void_p,
+        ]
+        lib.AudioObjectGetPropertyData.restype = ctypes.c_int32
+        _COREAUDIO_LIB = lib
+        return lib
+    except OSError:
+        _COREAUDIO_LOAD_FAILED = True
+        return None
+
+
+def probe_process_audio(pids: list[int]) -> dict[str, bool]:
+    """Queries macOS CoreAudio process objects to check whether target PIDs have active audio I/O."""
+    unsupported = {
+        "supported": False,
+        "running": False,
+        "runningInput": False,
+        "runningOutput": False,
+    }
+    lib = _get_coreaudio_lib()
+    if lib is None:
+        return unsupported
+
+    target_pids = {int(pid) for pid in pids if int(pid) > 0}
+    list_addr = _AudioObjectPropertyAddress(
+        _K_AUDIO_HARDWARE_PROPERTY_PROCESS_OBJECT_LIST,
+        _K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        _K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    )
+    size = ctypes.c_uint32(0)
+    status = lib.AudioObjectGetPropertyDataSize(
+        _K_AUDIO_OBJECT_SYSTEM_OBJECT,
+        ctypes.byref(list_addr),
+        0,
+        None,
+        ctypes.byref(size),
+    )
+    if status != 0:
+        return unsupported
+
+    if not target_pids or size.value == 0:
+        return {
+            "supported": True,
+            "running": False,
+            "runningInput": False,
+            "runningOutput": False,
+        }
+
+    count = size.value // ctypes.sizeof(ctypes.c_uint32)
+    obj_ids = (ctypes.c_uint32 * count)()
+    status = lib.AudioObjectGetPropertyData(
+        _K_AUDIO_OBJECT_SYSTEM_OBJECT,
+        ctypes.byref(list_addr),
+        0,
+        None,
+        ctypes.byref(size),
+        obj_ids,
+    )
+    if status != 0:
+        return unsupported
+
+    pid_addr = _AudioObjectPropertyAddress(
+        _K_AUDIO_PROCESS_PROPERTY_PID,
+        _K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        _K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    )
+    run_addr = _AudioObjectPropertyAddress(
+        _K_AUDIO_PROCESS_PROPERTY_IS_RUNNING,
+        _K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        _K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    )
+    in_addr = _AudioObjectPropertyAddress(
+        _K_AUDIO_PROCESS_PROPERTY_IS_RUNNING_INPUT,
+        _K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        _K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    )
+    out_addr = _AudioObjectPropertyAddress(
+        _K_AUDIO_PROCESS_PROPERTY_IS_RUNNING_OUTPUT,
+        _K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        _K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    )
+
+    running = False
+    running_in = False
+    running_out = False
+    for obj_id in obj_ids:
+        pid = ctypes.c_int32(0)
+        pid_size = ctypes.c_uint32(ctypes.sizeof(pid))
+        if (
+            lib.AudioObjectGetPropertyData(
+                obj_id,
+                ctypes.byref(pid_addr),
+                0,
+                None,
+                ctypes.byref(pid_size),
+                ctypes.byref(pid),
+            )
+            != 0
+        ):
+            continue
+        if pid.value not in target_pids:
+            continue
+
+        for flag_addr, key in ((run_addr, "run"), (in_addr, "in"), (out_addr, "out")):
+            val = ctypes.c_uint32(0)
+            val_size = ctypes.c_uint32(ctypes.sizeof(val))
+            if (
+                lib.AudioObjectGetPropertyData(
+                    obj_id,
+                    ctypes.byref(flag_addr),
+                    0,
+                    None,
+                    ctypes.byref(val_size),
+                    ctypes.byref(val),
+                )
+                == 0
+                and val.value != 0
+            ):
+                if key == "run":
+                    running = True
+                elif key == "in":
+                    running_in = True
+                elif key == "out":
+                    running_out = True
+
+    return {
+        "supported": True,
+        "running": bool(running or running_in or running_out),
+        "runningInput": running_in,
+        "runningOutput": running_out,
+    }
+
+
+def _attach_audio_probe(probe_data: dict[str, Any]) -> dict[str, Any]:
+    apps = probe_data.get("apps") or []
+    pids = [int(app["pid"]) for app in apps if isinstance(app, dict) and app.get("pid")]
+    probe_data["audio"] = probe_process_audio(pids)
+    return probe_data
 
 
 def _resolve_app_bundle(binary: Path) -> Path | None:
@@ -160,13 +349,13 @@ def run_probe(cfg: AppConfig) -> dict[str, Any]:
                 if _is_open_kevent_race(proc.stderr or "", stderr):
                     recovered = _read_probe_json_with_retry(out_path)
                     if recovered is not None:
-                        return recovered
+                        return _attach_audio_probe(recovered)
                 detail = (stderr or proc.stderr or "").strip() or f"exit code {proc.returncode}"
                 raise RuntimeError(f"probe 启动失败: {detail}")
             if not stdout.strip():
                 detail = (stderr or proc.stderr or "").strip() or "stdout 为空"
                 raise RuntimeError(f"probe 输出为空: {detail}")
-            return json.loads(stdout)
+            return _attach_audio_probe(json.loads(stdout))
 
     proc = subprocess.run(
         [str(binary), "probe", "--bundle-id", cfg.recorder.target_bundle_id],
@@ -175,7 +364,7 @@ def run_probe(cfg: AppConfig) -> dict[str, Any]:
         text=True,
         timeout=10,
     )
-    return json.loads(proc.stdout)
+    return _attach_audio_probe(json.loads(proc.stdout))
 
 
 class RecorderSession:

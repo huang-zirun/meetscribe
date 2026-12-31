@@ -8,11 +8,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from meetscribe.config import AppConfig
 from meetscribe.recorder import (
     RecorderSession,
+    _attach_audio_probe,
     _extract_matching_pids,
     _is_open_kevent_race,
     _parse_stopped_event,
     _read_probe_json_with_retry,
     _resolve_app_bundle,
+    probe_process_audio,
 )
 
 
@@ -95,6 +97,22 @@ class RecorderHelperTests(unittest.TestCase):
             p = Path(tmp) / "probe.json"
             p.write_text('{"screenRecordingGranted": true}', encoding="utf-8")
             self.assertEqual(_read_probe_json_with_retry(p), {"screenRecordingGranted": True})
+
+    def test_attach_audio_probe_handles_empty_apps_and_returns_schema(self) -> None:
+        attached = _attach_audio_probe({"apps": [], "windows": []})
+        self.assertIn("audio", attached)
+        audio = attached["audio"]
+        self.assertEqual(
+            set(audio.keys()),
+            {"supported", "running", "runningInput", "runningOutput"},
+        )
+        self.assertFalse(audio["running"])
+        self.assertFalse(audio["runningInput"])
+        self.assertFalse(audio["runningOutput"])
+
+        # Querying a nonexistent PID should never report running audio
+        res = probe_process_audio([999_999_999])
+        self.assertFalse(res["running"])
 
 
 if __name__ == "__main__":

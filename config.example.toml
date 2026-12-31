@@ -35,6 +35,8 @@ target_app_audio_only = false
 poll_interval_s = 2.0
 # 检测模式：window（仅在进入会议窗口时触发，推荐）| app（打开应用即触发）
 trigger_mode = "window"
+# 要求目标应用存在活跃 CoreAudio 音频流才判定为已进入会议（macOS 14.2+，彻底防止预定会议/邀请弹窗误触；纯静音不连音频入会时可设为 false）
+require_audio_active = true
 # 连续检测到会议多少秒后开始录制（防误触发）
 start_debounce_s = 5.0
 # 连续检测不到会议多少秒后停止录制（防切换屏幕/重连断档）
@@ -52,6 +54,19 @@ ignore_title_keywords = [
   "Preferences",
   "日程",
   "Schedule",
+  "预定会议",
+  "预约会议",
+  "Schedule Meeting",
+  "会议号：",
+  "会议号:",
+  "Meeting ID",
+  "会议详情",
+  "Meeting Details",
+  "邀请",
+  "Invite",
+  "加入会议",
+  "Join Meeting",
+  "快速会议",
   "历史会议",
   "History",
   "升级",

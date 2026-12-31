@@ -52,6 +52,7 @@ class RecorderConfig:
 class DetectorConfig:
     poll_interval_s: float = 2.0
     trigger_mode: str = "window"
+    require_audio_active: bool = True
     start_debounce_s: float = 5.0
     stop_grace_s: float = 15.0
     min_window_width: float = 640.0
@@ -66,6 +67,19 @@ class DetectorConfig:
             "Preferences",
             "日程",
             "Schedule",
+            "预定会议",
+            "预约会议",
+            "Schedule Meeting",
+            "会议号：",
+            "会议号:",
+            "Meeting ID",
+            "会议详情",
+            "Meeting Details",
+            "邀请",
+            "Invite",
+            "加入会议",
+            "Join Meeting",
+            "快速会议",
             "历史会议",
             "History",
             "升级",
@@ -192,6 +206,9 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
     detector = DetectorConfig(
         poll_interval_s=float(det_raw.get("poll_interval_s", default_det.poll_interval_s)),
         trigger_mode=str(det_raw.get("trigger_mode", default_det.trigger_mode)),
+        require_audio_active=bool(
+            det_raw.get("require_audio_active", default_det.require_audio_active)
+        ),
         start_debounce_s=float(det_raw.get("start_debounce_s", default_det.start_debounce_s)),
         stop_grace_s=float(det_raw.get("stop_grace_s", default_det.stop_grace_s)),
         min_window_width=float(det_raw.get("min_window_width", default_det.min_window_width)),
