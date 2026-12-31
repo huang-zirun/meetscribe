@@ -5,6 +5,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from unittest.mock import patch
+
 from meetscribe.config import AppConfig
 from meetscribe.recorder import (
     RecorderSession,
@@ -14,6 +16,8 @@ from meetscribe.recorder import (
     _parse_stopped_event,
     _read_probe_json_with_retry,
     _resolve_app_bundle,
+    _select_builtin_input_override,
+    ensure_non_bluetooth_input_device,
     probe_process_audio,
 )
 
@@ -113,6 +117,52 @@ class RecorderHelperTests(unittest.TestCase):
         # Querying a nonexistent PID should never report running audio
         res = probe_process_audio([999_999_999])
         self.assertFalse(res["running"])
+
+    def test_select_builtin_input_override_only_replaces_bluetooth(self) -> None:
+        bltn = int.from_bytes(b"bltn", "big")
+        blue = int.from_bytes(b"blue", "big")
+        blea = int.from_bytes(b"blea", "big")
+        usb = int.from_bytes(b"usb ", "big")
+
+        devices = [
+            (70, bltn, False),  # built-in speaker (no input)
+            (77, bltn, True),   # built-in mic
+            (88, blue, True),   # Bluetooth headset mic
+            (89, blea, True),   # Bluetooth LE headset mic
+            (95, usb, True),    # USB external mic
+        ]
+        self.assertEqual(_select_builtin_input_override(88, devices), 77)
+        self.assertEqual(_select_builtin_input_override(89, devices), 77)
+        self.assertIsNone(_select_builtin_input_override(77, devices))
+        self.assertIsNone(_select_builtin_input_override(95, devices))
+        self.assertIsNone(_select_builtin_input_override(88, [(70, bltn, False), (88, blue, True)]))
+
+        # Live smoke test should be safe and return a dict with 'switched'
+        info = ensure_non_bluetooth_input_device()
+        self.assertIn("switched", info)
+
+    def test_session_start_invokes_bluetooth_mic_override_when_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "MeetScribeRecorder"
+            exe.write_text("", encoding="utf-8")
+            cfg = AppConfig(root_dir=root)
+            cfg.recorder.binary = exe
+            cfg.recorder.record_mic = True
+            cfg.recorder.prefer_builtin_mic_over_bluetooth = True
+
+            session = RecorderSession(cfg, output_dir=root / "rec", duration_s=1)
+            with patch("meetscribe.recorder.ensure_non_bluetooth_input_device", return_value={"switched": False}) as mock_switch, \
+                 patch("meetscribe.recorder.subprocess.Popen") as mock_popen:
+                session.start()
+                mock_switch.assert_called_once()
+                mock_popen.assert_called_once()
+
+            cfg.recorder.prefer_builtin_mic_over_bluetooth = False
+            with patch("meetscribe.recorder.ensure_non_bluetooth_input_device") as mock_switch, \
+                 patch("meetscribe.recorder.subprocess.Popen"):
+                session.start()
+                mock_switch.assert_not_called()
 
 
 if __name__ == "__main__":

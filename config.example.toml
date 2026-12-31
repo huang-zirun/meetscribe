@@ -25,6 +25,8 @@ max_width = 1920
 bitrate = 2500000
 # 是否同时录制麦克风独立音轨
 record_mic = true
+# 开录前若系统默认麦克风为蓝牙耳机，自动切回内置麦克风（避免蓝牙降级为低采样率通话模式，不影响 USB 外接麦）
+prefer_builtin_mic_over_bluetooth = true
 # 是否同时录制屏幕视频（false 则仅录双轨音频）
 record_video = true
 # 是否只捕获目标应用系统音（false 则捕获整机系统音，防止漏掉浏览器里的音频）

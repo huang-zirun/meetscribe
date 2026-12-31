@@ -31,12 +31,20 @@ class _AudioObjectPropertyAddress(ctypes.Structure):
 
 _AUDIO_SYSTEM_OBJECT = 1
 _AUDIO_SCOPE_GLOBAL = int.from_bytes(b"glob", "big")
+_AUDIO_SCOPE_INPUT = int.from_bytes(b"inpt", "big")
+_TRANSPORT_BUILTIN = int.from_bytes(b"bltn", "big")
+_BLUETOOTH_TRANSPORTS = frozenset(
+    (
+        int.from_bytes(b"blue", "big"),  # kAudioDeviceTransportTypeBluetooth
+        int.from_bytes(b"blea", "big"),  # kAudioDeviceTransportTypeBluetoothLE
+    )
+)
 
 
-def _audio_addr(selector: str) -> _AudioObjectPropertyAddress:
+def _audio_addr(selector: str, scope: int = _AUDIO_SCOPE_GLOBAL) -> _AudioObjectPropertyAddress:
     return _AudioObjectPropertyAddress(
         int.from_bytes(selector.encode("ascii"), "big"),
-        _AUDIO_SCOPE_GLOBAL,
+        scope,
         0,  # kAudioObjectPropertyElementMain
     )
 
@@ -46,6 +54,10 @@ _AUDIO_ADDR_PID = _audio_addr("ppid")
 _AUDIO_ADDR_IS_RUNNING = _audio_addr("pir?")
 _AUDIO_ADDR_IS_RUNNING_INPUT = _audio_addr("piri")
 _AUDIO_ADDR_IS_RUNNING_OUTPUT = _audio_addr("piro")
+_AUDIO_ADDR_DEFAULT_INPUT = _audio_addr("dIn ")
+_AUDIO_ADDR_DEVICES = _audio_addr("dev#")
+_AUDIO_ADDR_TRANSPORT = _audio_addr("tran")
+_AUDIO_ADDR_STREAM_CFG_INPUT = _audio_addr("slay", _AUDIO_SCOPE_INPUT)
 
 
 def _get_coreaudio_lib() -> ctypes.CDLL | None:
@@ -75,6 +87,15 @@ def _get_coreaudio_lib() -> ctypes.CDLL | None:
             ctypes.c_void_p,
         ]
         lib.AudioObjectGetPropertyData.restype = ctypes.c_int32
+        lib.AudioObjectSetPropertyData.argtypes = [
+            ctypes.c_uint32,
+            addr_ptr,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
+        lib.AudioObjectSetPropertyData.restype = ctypes.c_int32
         _COREAUDIO_LIB = lib
         return lib
     except OSError:
@@ -164,6 +185,133 @@ def probe_process_audio(pids: list[int]) -> dict[str, bool]:
         running_in=running_in,
         running_out=running_out,
     )
+
+
+def _has_input_channels(lib: ctypes.CDLL, device_id: int) -> bool:
+    size = ctypes.c_uint32(0)
+    if (
+        lib.AudioObjectGetPropertyDataSize(
+            device_id,
+            ctypes.byref(_AUDIO_ADDR_STREAM_CFG_INPUT),
+            0,
+            None,
+            ctypes.byref(size),
+        )
+        != 0
+        or size.value < 4
+    ):
+        return False
+    buf = (ctypes.c_ubyte * size.value)()
+    if (
+        lib.AudioObjectGetPropertyData(
+            device_id,
+            ctypes.byref(_AUDIO_ADDR_STREAM_CFG_INPUT),
+            0,
+            None,
+            ctypes.byref(size),
+            buf,
+        )
+        != 0
+    ):
+        return False
+    raw = bytes(buf)
+    num_buffers = int.from_bytes(raw[:4], "little")
+    if num_buffers == 0:
+        return False
+    # AudioBufferList on 64-bit macOS: uint32 mNumberBuffers + 4-byte pad + AudioBuffer[n]
+    # where each AudioBuffer starts with uint32 mNumberChannels (16 bytes per entry).
+    if len(raw) >= 12:
+        for i in range(num_buffers):
+            off = 8 + i * 16
+            if off + 4 <= len(raw) and int.from_bytes(raw[off : off + 4], "little") > 0:
+                return True
+        return False
+    return True
+
+
+def _select_builtin_input_override(
+    default_input_id: int | None,
+    devices: list[tuple[int, int | None, bool]],
+) -> int | None:
+    """Returns built-in input device ID only when the current default input is Bluetooth."""
+    if not default_input_id:
+        return None
+    transport_by_id = {dev_id: transport for dev_id, transport, _ in devices}
+    if transport_by_id.get(default_input_id) not in _BLUETOOTH_TRANSPORTS:
+        return None
+    for dev_id, transport, has_input in devices:
+        if dev_id != default_input_id and transport == _TRANSPORT_BUILTIN and has_input:
+            return dev_id
+    return None
+
+
+def ensure_non_bluetooth_input_device() -> dict[str, Any]:
+    """Switches macOS default input from Bluetooth to built-in mic to avoid HFP downgrade."""
+    lib = _get_coreaudio_lib()
+    if lib is None:
+        return {"switched": False}
+
+    default_in = _read_audio_scalar(lib, _AUDIO_SYSTEM_OBJECT, _AUDIO_ADDR_DEFAULT_INPUT)
+    if not default_in:
+        return {"switched": False}
+
+    size = ctypes.c_uint32(0)
+    if (
+        lib.AudioObjectGetPropertyDataSize(
+            _AUDIO_SYSTEM_OBJECT,
+            ctypes.byref(_AUDIO_ADDR_DEVICES),
+            0,
+            None,
+            ctypes.byref(size),
+        )
+        != 0
+        or size.value == 0
+    ):
+        return {"switched": False}
+
+    count = size.value // ctypes.sizeof(ctypes.c_uint32)
+    dev_ids = (ctypes.c_uint32 * count)()
+    if (
+        lib.AudioObjectGetPropertyData(
+            _AUDIO_SYSTEM_OBJECT,
+            ctypes.byref(_AUDIO_ADDR_DEVICES),
+            0,
+            None,
+            ctypes.byref(size),
+            dev_ids,
+        )
+        != 0
+    ):
+        return {"switched": False}
+
+    devices = [
+        (
+            int(dev_id),
+            _read_audio_scalar(lib, dev_id, _AUDIO_ADDR_TRANSPORT),
+            _has_input_channels(lib, dev_id),
+        )
+        for dev_id in dev_ids
+    ]
+    target_id = _select_builtin_input_override(default_in, devices)
+    if target_id is None:
+        return {"switched": False}
+
+    new_dev = ctypes.c_uint32(target_id)
+    status = lib.AudioObjectSetPropertyData(
+        _AUDIO_SYSTEM_OBJECT,
+        ctypes.byref(_AUDIO_ADDR_DEFAULT_INPUT),
+        0,
+        None,
+        ctypes.sizeof(new_dev),
+        ctypes.byref(new_dev),
+    )
+    if status != 0:
+        return {"switched": False, "error": f"CoreAudio status {status}"}
+    return {
+        "switched": True,
+        "from_device_id": default_in,
+        "to_device_id": target_id,
+    }
 
 
 def _attach_audio_probe(probe_data: dict[str, Any]) -> dict[str, Any]:
@@ -397,6 +545,14 @@ class RecorderSession:
             raise FileNotFoundError(
                 f"未找到原生录屏程序: {binary}。请先运行 `make build` 编译。"
             )
+        if self.cfg.recorder.record_mic and self.cfg.recorder.prefer_builtin_mic_over_bluetooth:
+            switch_info = ensure_non_bluetooth_input_device()
+            if switch_info.get("switched"):
+                print(
+                    "[recorder] 检测到系统默认麦克风为蓝牙设备，已自动切回内置麦克风 "
+                    f"(device {switch_info['from_device_id']} -> {switch_info['to_device_id']})",
+                    flush=True,
+                )
         self.output_dir.mkdir(parents=True, exist_ok=True)
         app_bundle = _should_launch_via_open(binary)
         self._via_open = app_bundle is not None

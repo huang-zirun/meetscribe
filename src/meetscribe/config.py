@@ -44,6 +44,7 @@ class RecorderConfig:
     max_width: int = 1920
     bitrate: int = 2_500_000
     record_mic: bool = True
+    prefer_builtin_mic_over_bluetooth: bool = True
     record_video: bool = True
     target_app_audio_only: bool = False
 
@@ -198,6 +199,9 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
         max_width=int(rec_raw.get("max_width", 1920)),
         bitrate=int(rec_raw.get("bitrate", 2_500_000)),
         record_mic=bool(rec_raw.get("record_mic", True)),
+        prefer_builtin_mic_over_bluetooth=bool(
+            rec_raw.get("prefer_builtin_mic_over_bluetooth", True)
+        ),
         record_video=bool(rec_raw.get("record_video", True)),
         target_app_audio_only=bool(rec_raw.get("target_app_audio_only", False)),
     )
