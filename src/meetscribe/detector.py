@@ -50,13 +50,13 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
         )
 
     audio_info = probe_data.get("audio")
-    audio_supported = isinstance(audio_info, dict) and bool(audio_info.get("supported"))
-    if cfg.require_audio_active and audio_supported and not bool(audio_info.get("running")):
-        return DetectionResult(
-            active=False,
-            confidence="none",
-            reason="audio_inactive",
-        )
+    if (
+        cfg.require_audio_active
+        and isinstance(audio_info, dict)
+        and audio_info.get("supported")
+        and not audio_info.get("running")
+    ):
+        return DetectionResult(active=False, confidence="none", reason="audio_inactive")
 
     ignore_kws = [kw.lower() for kw in cfg.ignore_title_keywords if kw.strip()]
     strong_kws = [kw.lower() for kw in cfg.meeting_title_keywords if kw.strip()]
@@ -79,14 +79,13 @@ def evaluate_probe(probe_data: dict[str, Any], cfg: DetectorConfig) -> Detection
         if title and any(kw in title_lower for kw in ignore_kws):
             continue
 
-        meeting_id = extract_meeting_id(title)
         if title and any(kw in title_lower for kw in strong_kws):
             return DetectionResult(
                 active=True,
                 confidence="high",
                 reason="meeting_window_matched",
                 window_title=title,
-                meeting_id=meeting_id,
+                meeting_id=extract_meeting_id(title),
             )
 
         # Avoid false triggers from Tencent Meeting's hidden background/launcher windows.

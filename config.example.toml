@@ -72,7 +72,7 @@ ignore_title_keywords = [
   "升级",
   "Update",
 ]
-# 命中以下任一关键词或会议号模式时视为高置信度会议窗口
+# 命中以下任一关键词时视为高置信度会议窗口
 meeting_title_keywords = [
   "会议中",
   "腾讯会议 - ",
